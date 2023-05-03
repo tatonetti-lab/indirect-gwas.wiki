@@ -1,0 +1,1 @@
+`indirect_GWAS` wiki
