@@ -19,7 +19,8 @@ for (file in rda_files) {
     load(file, envir = env)
     full_df <- bind_rows(
         full_df, 
-        data.frame(IID = env$modglmm$sampleID, resid = env$modglmm$residuals, pheno = str_replace(file, ".rda", ""))
+        data.frame(IID = env$modglmm$sampleID, resid = env$modglmm$residuals, 
+                   pheno = str_replace(file, ".rda", ""))
     )
 }
 
