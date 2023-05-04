@@ -1,38 +1,90 @@
-# Using SAIGE
-
-Indirect GWAS can be used with SAIGE only when the covariance of the Step 1 residuals is known or can be computed.
-See the [SAIGE documentation](https://saigegit.github.io/SAIGE-doc/) for more information about this.
-
-In short, if you run `step1_fitNULLGLMM.R`, SAIGE produces an RData file with the suffix `.rda`.
-This file contains a variable, `modglmm$residuals`, that contains the residuals needed to compute the phenotypic partial covariance matrix.
-Here is a short snippet of R code that shows how you could compute the phenotypic partial covariance matrix given a directory of SAIGE step 1 output files.
-
-```R
-library(tidyverse)
-
-rda_files <- list.files(".", "*.rda", full.names = T)
-
-full_df <- data.frame()
-
-for (file in rda_files) {
-    env <- new.env()
-    load(file, envir = env)
-    full_df <- bind_rows(
-        full_df, 
-        data.frame(IID = env$modglmm$sampleID, resid = env$modglmm$residuals, 
-                   pheno = str_replace(file, ".rda", ""))
-    )
-}
-
-wide_resid_df <- full_df %>%
-    pivot_wider(id_cols = IID, names_from = pheno, values_from = resid)
-
-feature_partial_covariance_matrix <- wide_resid_df %>% cov()
-```
-
 # Command line usage
 
-TODO
+Once the package has been installed with `pip`, there are two command line entry points, `indirect-GWAS` and a helper function, `compute-feature-partial-covariance`.
+Both of these commands have documentation available using the `-h/--help` flag (e.g. `indirect-GWAS -h`).
+
+## `indirect-GWAS`
+
+This is the main command.
+It requires the user to provide three key pieces of information:
+1. Projection coefficients
+2. GWAS summary statistics for the feature phenotypes
+3. Feature phenotype partial covariance matrix
+
+### Projection coefficients are given using `-P`/`--projection-coefficients`.
+The argument should refer to a delimited file (e.g. `.csv`, `.csv.gz`, `.tsv`, etc.).
+The rows/columns of this file should refer to features/projections.
+If `--no-index` is not included, the first row/column should be the names of the features/projections.
+
+For example, the following is a valid file:
+```
+feature,projection_1,projection_2
+feature_1,1,1
+feature_2,2,-1
+```
+
+### GWAS summary statistics
+
+This argument takes one or more files giving GWAS summary statistics on the feature phenotypes.
+The names of these files should correspond to the feature names.
+These files must contain, at minimum, the following columns: a variant identifier, the coefficient estimates, and the standard errors.
+This argument must be paired with additional arguments that specify the relevant column names.
+
+The GWAS summary statistics must also provide the degrees of freedom for these regressions.
+A few different options are available:
+1. A constant value for every GWAS regression (only use this if the degrees of freedom for every feature x variant is the same) (`--degrees-of-freedom`)
+2. A column in the summary statistics files giving the degrees of freedom (`--degrees-of-freedom-column`)
+3. Through sample size (N) and number of covariates (K) $\rightarrow$ (DF = N - K - 1).
+
+    a. Sample size is either a constant for all (`--equal-sample-size`) or a column in the summary statistic files (`--sample-size-column`)
+
+    b. Number of covariates is either a constant for all (`--equal-number-of-covariates`) or a column in the summary statistic files (`--number-of-covariates-column`)
+
+For example, given the following file:
+```
+variant_id,beta,se,n_samples,n_covar
+rs123456,2.1,1.0,10000,5
+...
+```
+
+the following arguments would be appropriate
+```
+--variant-id-column variant_id
+--coefficient-column beta
+--standard-error-column se
+--sample-size-column n_samples
+--number-of-covariates-column n_covar
+```
+
+### Feature phenotype partial covariance matrix
+
+The covariance matrix of phenotypes that have been adjusted for covariates (features x features)
+To remove the effects of covariates, this requires you to regress each feature phenotype on the covariates (phenotype ~ covariates), compute the predicted phenotypes given covariates ($\hat{y} | \mathrm{covariates}$), compute the residuals ($y - \hat{y})$, then compute the covariance matrix of these residuals across all feature phenotypes.
+
+The following is a valid file:
+```
+feature_id,feature_1,feature_2
+feature_1,1.0,0.55
+feature_2,0.55,0.999
+```
+
+This can be computed easily if individual-level data are available and all regressions are linear models using `compute-feature-partial-covariance` or any statistical software.
+For linear mixed models, use residuals if provided, or refer to the documentation/outputs of the specific method.
+See [information about how this works with SAIGE](#Using-SAIGE-summary-statistics).
+
+## `compute-feature-partial-covariance`
+
+This is a simple helper script to compute the phenotype partial covariance matrix when individual-level data are available.
+The phenotypes and covariates files can be specified using `--pheno` and `--covar` (optional).
+If `--covar` is not specified, it assumes the covariates are in the `--pheno` file.
+Sample IDs must be specified using `--sample-id-column`, which defaults to `#FID, IID`.
+Names of phenotypes and covariates can be specified with `--pheno-name` and `--covar-name`.
+When not provided, these default to all columns other than the sample IDs.
+Note that either `--covar` or `--covar-name` must be specified.
+
+An intercept can be added to the covariates with `--add-intercept`.
+
+This script has the same options as `indirect-GWAS`, like `--separator`, `--float-format`, and `--output`.
 
 # Python usage
 
@@ -66,6 +118,39 @@ ds = indirect_GWAS.from_summary_statistics(
 
 # Compute indirect GWAS summary statistics
 beta, se, t_stat, p = indirect_GWAS.gwas_indirect(ds)
+```
+
+
+# Using SAIGE summary statistics
+
+Indirect GWAS can be used with SAIGE only when the covariance of the Step 1 residuals is known or can be computed.
+See the [SAIGE documentation](https://saigegit.github.io/SAIGE-doc/) for more information about this.
+
+In short, if you run `step1_fitNULLGLMM.R`, SAIGE produces an RData file with the suffix `.rda`.
+This file contains a variable, `modglmm$residuals`, that contains the residuals needed to compute the phenotypic partial covariance matrix.
+Here is a short snippet of R code that shows how you could compute the phenotypic partial covariance matrix given a directory of SAIGE step 1 output files.
+
+```R
+library(tidyverse)
+
+rda_files <- list.files(".", "*.rda", full.names = T)
+
+full_df <- data.frame()
+
+for (file in rda_files) {
+    env <- new.env()
+    load(file, envir = env)
+    full_df <- bind_rows(
+        full_df, 
+        data.frame(IID = env$modglmm$sampleID, resid = env$modglmm$residuals, 
+                   pheno = str_replace(file, ".rda", ""))
+    )
+}
+
+wide_resid_df <- full_df %>%
+    pivot_wider(id_cols = IID, names_from = pheno, values_from = resid)
+
+feature_partial_covariance_matrix <- wide_resid_df %>% cov()
 ```
 
 
